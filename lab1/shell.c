@@ -1,4 +1,5 @@
 #include <sys/types.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,6 +13,7 @@ int input_is_exit();
 
 char *input=NULL;
 char **args=NULL;
+pid_t pid;
 
 
 int main(void){    
@@ -21,12 +23,24 @@ int main(void){
        break; 
     }    
     args = parse_input(input);
-    execvp(args[0],args);
+    pid=fork();
+    if(pid==-1){
+        perror("fork failed at the start of the program");
+        exit(EXIT_FAILURE);   
+    }
+    else if(pid==0){
+        execvp(args[0],args);
+    }
+    else{
+        wait(NULL);
+    }
+    
     free(args);
     free(input);
     }
     while (1);
     printf("exiting the shell");
+    exit(EXIT_SUCCESS);
     return 1;
         
 
