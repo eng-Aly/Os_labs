@@ -5,23 +5,40 @@
 #include <string.h>
 
 
-
+// interface functions
 char* read_input();
-
 char ** parse_input(char* str);
+int input_is_exit();
 
-int main(void){
-    char *input =read_input();
-    char **args = parse_input(input);
-    printf("Parsed arguments:\n");
+char *input=NULL;
+char **args=NULL;
 
-    for (int i = 0; args[i] != NULL; i++) {
-        printf("arg[%d] = %s\n", i, args[i]);
-    }
+
+int main(void){    
+    do{
+    input =read_input();
+    if(input_is_exit()){
+       break; 
+    }    
+    args = parse_input(input);
+    execvp(args[0],args);
     free(args);
     free(input);
+    }
+    while (1);
+    printf("exiting the shell");
     return 1;
+        
+
 }
+
+
+
+
+
+
+
+
 
 
 char* read_input() {
@@ -86,4 +103,19 @@ char **parse_input(char *input) {
         args[count] = NULL; 
     }    
     return args;
+}
+
+int input_is_exit(){
+    int flag=1;
+    char* exit_command="exit";
+    unsigned char i=0;
+    while(exit_command[i]!='\0'){
+        if(input[i]!=exit_command[i]){
+            flag=0;
+            break;
+        }
+        i++;
+    }
+    if(input[i]!='\0') flag=0;
+    return flag;
 }
