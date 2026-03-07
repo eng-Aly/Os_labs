@@ -6,10 +6,25 @@
 #include <string.h>
 
 
-// interface functions
+/*--------------------------------------interface functions----------------------------------------------------------*/
 char* read_input();
 char ** parse_input(char* str);
-int input_is_exit();
+unsigned char input_is_exit();
+/*-------------------------------------------------------------------------------------------------------------------*/
+
+/*---------------------------------------shell functions------------------------------------------------------------*/
+
+
+//built in functions
+void _cd();
+void _echo();
+void _export();
+void _execute_builtin();
+unsigned char is_command_not_builtin();
+
+//outer functions
+void execute_command();
+/*-------------------------------------------------------------------------------------------------------------------*/
 
 char *input=NULL;
 char **args=NULL;
@@ -23,18 +38,12 @@ int main(void){
        break; 
     }    
     args = parse_input(input);
-    pid=fork();
-    if(pid==-1){
-        perror("fork failed at the start of the program");
-        exit(EXIT_FAILURE);   
-    }
-    else if(pid==0){
-        execvp(args[0],args);
+    if(!is_command_not_builtin()){
+        _execute_builtin();
     }
     else{
-        wait(NULL);
+        execute_command();
     }
-    
     free(args);
     free(input);
     }
@@ -119,7 +128,7 @@ char **parse_input(char *input) {
     return args;
 }
 
-int input_is_exit(){
+unsigned char input_is_exit(){
     int flag=1;
     char* exit_command="exit";
     unsigned char i=0;
@@ -132,4 +141,39 @@ int input_is_exit(){
     }
     if(input[i]!='\0') flag=0;
     return flag;
+}
+
+
+unsigned char is_command_not_builtin(){
+    return  (strcmp(args[0],"cd") != 0 && strcmp(args[0],"export") != 0 && strcmp(args[0],"echo") !=0 ); 
+}
+
+
+void execute_command(){
+    pid=fork();
+    if(pid==-1){
+        perror("fork failed at the start of the program");
+        exit(EXIT_FAILURE);   
+    }
+    else if(pid==0){
+        execvp(args[0],args);
+    }
+    else{
+        wait(NULL);
+    }
+    
+}
+
+void _execute_builtin(){
+
+    if (strcmp(args[0], "cd") == 0) {
+        printf("executing cd\n");
+    }
+    else if (strcmp(args[0], "echo") == 0) {
+        printf("executing echo\n");
+    }
+    else if (strcmp(args[0], "export") == 0) {
+        printf("executing export\n");
+    }
+
 }
