@@ -6,6 +6,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <signal.h>
+#include <errno.h>
+#include <fcntl.h>
 
 
 
@@ -35,6 +38,7 @@ void _cd();
 void _echo();
 void _export();
 void _execute_builtin();
+void child_handler(int sig);
 unsigned char is_command_not_builtin();
 
 
@@ -47,11 +51,22 @@ char **args=NULL;
 char _path[50];
 pid_t pid;
 
+unsigned char log_fg=-1;
 
-int main(void){    
+int main(void){
+    signal(SIGCHLD, child_handler); 
+    log_fg = open("log.txt", O_CREAT | O_APPEND | O_WRONLY, 0644);   
     do{
     update_path();
     input =read_input();
+    if (input[0]=='\0'){
+        free(input);
+        continue;
+    }
+    if(input == NULL){
+        free(input);
+        continue;
+    }
     if(input_is_exit()){
        break; 
     }    
@@ -166,23 +181,62 @@ unsigned char is_command_not_builtin(){
     return  (strcmp(args[0],"cd") != 0 && strcmp(args[0],"export") != 0 && strcmp(args[0],"echo") !=0 ); 
 }
 
-
 void execute_command(){
-    pid=fork();
-    if(pid==-1){
-        perror("fork failed at the start of the program");
-        exit(EXIT_FAILURE);   
+
+    unsigned char is_background = 0;
+    int i = 0;
+
+
+    while(args[i] != NULL) i++;
+
+    if(i > 0 && strcmp(args[i-1], "&") == 0){
+        is_background = 1;
+        args[i-1] = NULL;
     }
-    else if(pid==0){
-        if(execvp(args[0],args)==-1){
-            printf("%s:unkown command\n",input);
+    pid = fork();
+
+    if(pid == -1){
+        perror("fork failed");
+        exit(EXIT_FAILURE);
+    }
+    else if(pid == 0){
+        signal(SIGINT,SIG_DFL);
+        if(execvp(args[0], args) == -1){
+            printf("%s: unknown command\n", input);
+            _exit(EXIT_FAILURE);
         }
-        
     }
+
     else{
-        wait(NULL);
+        if(!is_background){
+            if(waitpid(pid,NULL,0)==-1){
+                if(errno != ECHILD) perror("waitpid error");
+            }
+        }
+        else{
+            printf("%d\n",pid);
+        }
     }
-    
+}
+
+void child_handler(int sig)
+{
+    int status;
+    pid_t child_pid;
+
+    FILE *log_file = fopen("log.txt", "a");
+
+    /* Handle all terminated children */
+    while ((child_pid = waitpid(-1, &status, WNOHANG)) > 0)
+    {
+        if (log_file)
+        {
+            fprintf(log_file, "Child process %d terminated\n", child_pid);
+        }
+    }
+
+    if (log_file)
+        fclose(log_file);
 }
 
 void _execute_builtin(){
@@ -201,7 +255,12 @@ void _execute_builtin(){
 }
 
 void _cd(){
-    chdir(args[1]);
+    const char* target = args[1];
+    if(target==NULL){  
+        target=getenv("HOME");
+    }      
+    //if(target=NULL) printf("there is no home");
+    chdir(target); 
 }
 
 void _echo(){
