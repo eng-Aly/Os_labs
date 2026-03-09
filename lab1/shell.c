@@ -1,10 +1,19 @@
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <limits.h>
+#include <stdlib.h>
 #include <unistd.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+
+#define ANSI_COLOR_RED     "\x1b[31m"
+#define ANSI_COLOR_RESET   "\x1b[0m"
+#define ANSI_COLOR_GREEN    "\x1b[32m"
+
+#define GREEN        2
+#define RED          1
 
 /*--------------------------------------interface functions----------------------------------------------------------*/
 char* read_input();
@@ -14,7 +23,11 @@ unsigned char input_is_exit();
 
 /*---------------------------------------shell functions------------------------------------------------------------*/
 
-
+//UI functions
+void update_path();
+void print_colors(const char* print_str , unsigned char color_code);
+void print_red(const char* print_str);
+void print_green(const char* print_str);
 //built in functions
 void _cd();
 void _echo();
@@ -22,17 +35,20 @@ void _export();
 void _execute_builtin();
 unsigned char is_command_not_builtin();
 
+
 //outer functions
 void execute_command();
 /*-------------------------------------------------------------------------------------------------------------------*/
 
 char *input=NULL;
 char **args=NULL;
+char _path[50];
 pid_t pid;
 
 
 int main(void){    
     do{
+    update_path();
     input =read_input();
     if(input_is_exit()){
        break; 
@@ -48,7 +64,7 @@ int main(void){
     free(input);
     }
     while (1);
-    printf("exiting the shell");
+    print_green("exiting the shell");
     exit(EXIT_SUCCESS);
     return 1;
         
@@ -170,7 +186,7 @@ void execute_command(){
 void _execute_builtin(){
 
     if (strcmp(args[0], "cd") == 0) {
-        printf("performing cd");
+        //printf("performing cd");
         _cd();
     }
     else if (strcmp(args[0], "echo") == 0) {
@@ -189,3 +205,39 @@ void _cd(){
 void _echo(){}
 
 void _export(){}
+
+
+void update_path(){
+
+     if (getcwd(_path, sizeof(_path)) != NULL) {
+        print_red(_path);
+    } else {
+        perror("getcwd error");
+    }
+}
+
+void print_colors(const char* print_str , unsigned char color_code){
+
+    switch (color_code)
+    {
+    case RED:
+        /* code */
+        printf(ANSI_COLOR_RED "%s:" ANSI_COLOR_RESET  " " ,print_str );
+        break;
+    case GREEN:
+        printf(ANSI_COLOR_GREEN "%s:" ANSI_COLOR_RESET  " " ,print_str);
+        break;
+    default:
+        break;
+    }
+     
+}
+
+
+void print_red(const char* print_str){
+    print_colors(print_str,RED);
+}
+
+void print_green(const char* print_str){
+    print_colors(print_str,GREEN);
+}
