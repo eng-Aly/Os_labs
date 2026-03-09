@@ -136,31 +136,57 @@ char* read_input() {
 char **parse_input(char *input) {
     char **args = NULL;
     int count = 0;
+    int i = 0;
+    int len = strlen(input);
 
-    char *token = strtok(input, " ");
+    while (i < len) {
+        // Skip leading spaces
+        while (i < len && input[i] == ' ') i++;
+        if (i >= len) break;
 
-    while (token != NULL) {
+        char *start = input + i;
+        int arg_len = 0;
 
-        char **new_args = realloc(args, (count + 2) * sizeof(char *));
-        if (new_args == NULL) {
-            perror("realloc failed");
+        if (input[i] == '"' || input[i] == '\'') {
+            // Quoted argument
+            char quote = input[i++];
+            start = input + i;
+            while (i < len && input[i] != quote) i++;
+            arg_len = input + i - start;
+            if (i < len) i++; // skip closing quote
+        } else {
+            // Unquoted argument
+            while (i < len && input[i] != ' ') i++;
+            arg_len = input + i - start;
+        }
+
+        // Allocate memory and copy the argument
+        char *arg = malloc(arg_len + 1);
+        if (!arg) {
+            perror("malloc failed");
+            for (int j = 0; j < count; j++) free(args[j]);
             free(args);
             return NULL;
         }
+        strncpy(arg, start, arg_len);
+        arg[arg_len] = '\0';
 
+        // Append to args array
+        char **new_args = realloc(args, (count + 2) * sizeof(char *));
+        if (!new_args) {
+            perror("realloc failed");
+            free(arg);
+            for (int j = 0; j < count; j++) free(args[j]);
+            free(args);
+            return NULL;
+        }
         args = new_args;
-        args[count] = token;
-        count++;
-
-        token = strtok(NULL, " ");
+        args[count++] = arg;
     }
 
-    if (args != NULL){
-        args[count] = NULL; 
-    }    
+    if (args) args[count] = NULL;
     return args;
 }
-
 unsigned char input_is_exit(){
     int flag=1;
     char* exit_command="exit";
@@ -187,8 +213,28 @@ void execute_command(){
     int i = 0;
 
 
-    while(args[i] != NULL) i++;
-
+    while(args[i] != NULL) {
+        if(args[i][0] == '$'){
+            char *env_value = getenv(args[i] + 1);
+        
+            if(env_value){
+                char *token = strtok(env_value, " ");
+                args[i] = token;
+            
+                int insert_pos = i + 1;
+            
+                while((token = strtok(NULL, " ")) != NULL){
+                    args = realloc(args, (insert_pos + 2) * sizeof(char*));
+                    args[insert_pos++] = token;
+                }
+                args[insert_pos] = NULL;
+            }
+            else{
+                args[i] = "";
+            }
+        }
+        i++;
+    }
     if(i > 0 && strcmp(args[i-1], "&") == 0){
         is_background = 1;
         args[i-1] = NULL;
@@ -218,25 +264,59 @@ void execute_command(){
         }
     }
 }
-
-void child_handler(int sig)
-{
+void child_handler(int sig) {
+    int saved_errno = errno;           // preserve errno
+    pid_t child;
     int status;
-    pid_t child_pid;
 
-    FILE *log_file = fopen("log.txt", "a");
+    // Buffer for log line: "Child process 1234 terminated\n"
+    // We build it manually (no sprintf), then write()
+    while ((child = waitpid(-1, &status, WNOHANG)) > 0) {
+        if (log_fg != -1) {
+            char buf[64];
+            const char pre[] = "Child process ";
+            const char post[] = " terminated\n";
+            size_t pos = 0;
 
-    /* Handle all terminated children */
-    while ((child_pid = waitpid(-1, &status, WNOHANG)) > 0)
-    {
-        if (log_file)
-        {
-            fprintf(log_file, "Child process %d terminated\n", child_pid);
+            // copy prefix
+            memcpy(buf + pos, pre, sizeof(pre)-1);
+            pos += sizeof(pre)-1;
+
+            // convert pid to decimal ascii (manual, async-safe)
+            pid_t tmp = child;
+            char num[32];
+            int n = 0;
+            if (tmp == 0) {
+                num[n++] = '0';
+            } else {
+                // build in reverse
+                pid_t t = tmp;
+                while (t > 0 && n < (int)sizeof(num)-1) {
+                    num[n++] = '0' + (t % 10);
+                    t /= 10;
+                }
+                // reverse digits
+                for (int i = 0; i < n/2; ++i) {
+                    char c = num[i];
+                    num[i] = num[n-1-i];
+                    num[n-1-i] = c;
+                }
+            }
+            // copy number
+            memcpy(buf + pos, num, n);
+            pos += n;
+
+            // suffix
+            memcpy(buf + pos, post, sizeof(post)-1);
+            pos += sizeof(post)-1;
+
+            // write to file descriptor (async-signal-safe)
+            ssize_t w = write(log_fg, buf, pos);
+            (void)w; // ignore write errors inside handler
         }
     }
 
-    if (log_file)
-        fclose(log_file);
+    errno = saved_errno; // restore errno
 }
 
 void _execute_builtin(){
@@ -258,8 +338,10 @@ void _cd(){
     const char* target = args[1];
     if(target==NULL){  
         target=getenv("HOME");
+    }
+    if(target[0]=='$'){
+        target=getenv(target+1);
     }      
-    //if(target=NULL) printf("there is no home");
     chdir(target); 
 }
 
@@ -274,18 +356,39 @@ void _echo(){
     }
 }
 
-void _export(){
-    if (args[1] == NULL) return;
-    char* variable = strtok(args[1],"=");
-    char* value    = strtok(NULL,"=");
-    if(variable==NULL || value==NULL) return;
-    if(setenv(variable,value,1)!=0){
-        perror("failed");        
+void _export() {
+    if (!args[1]) return;
+
+    char *eq = strchr(args[1], '=');
+    if (!eq) {
+        fprintf(stderr, "export: invalid format, use VAR=VALUE\n");
+        return;
+    }
+
+    *eq = '\0'; // split variable and first value
+    char *var = args[1];
+    char *val = eq + 1;
+
+    // join all remaining args to the value
+    for (int i = 2; args[i] != NULL; i++) {
+        size_t len = strlen(val) + strlen(args[i]) + 2;
+        char *new_val = malloc(len);
+        if (!new_val) return;
+        snprintf(new_val, len, "%s %s", val, args[i]);
+        val = new_val; // now val points to the joined string
+    }
+
+    // remove surrounding quotes if present
+    size_t len = strlen(val);
+    if ((val[0] == '"' && val[len - 1] == '"') || (val[0] == '\'' && val[len - 1] == '\'')) {
+        val[len - 1] = '\0';
+        val++;
+    }
+
+    if (setenv(var, val, 1) != 0) {
+        perror("export failed");
     }
 }
-
-
-
 
 
 void update_path(){
