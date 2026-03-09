@@ -1,0 +1,17 @@
+{
+    "ROS2.distro": "jazzy",
+    "python.autoComplete.extraPaths": [
+        "/home/aliahmed/colcon_ws/install/srv_pkg/lib/python3.12/site-packages",
+        "/home/aliahmed/colcon_ws/install/ros2_yolos_cpp/lib/python3.12/site-packages",
+        "/home/aliahmed/colcon_ws/install/camera_drivers/lib/python3.12/site-packages",
+        "/home/aliahmed/microros_ws/install/micro_ros_msgs/lib/python3.12/site-packages",
+        "/opt/ros/jazzy/lib/python3.12/site-packages"
+    ],
+    "python.analysis.extraPaths": [
+        "/home/aliahmed/colcon_ws/install/srv_pkg/lib/python3.12/site-packages",
+        "/home/aliahmed/colcon_ws/install/ros2_yolos_cpp/lib/python3.12/site-packages",
+        "/home/aliahmed/colcon_ws/install/camera_drivers/lib/python3.12/site-packages",
+        "/home/aliahmed/microros_ws/install/micro_ros_msgs/lib/python3.12/site-packages",
+        "/opt/ros/jazzy/lib/python3.12/site-packages"
+    ]
+}

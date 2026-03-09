@@ -156,7 +156,10 @@ void execute_command(){
         exit(EXIT_FAILURE);   
     }
     else if(pid==0){
-        execvp(args[0],args);
+        if(execvp(args[0],args)==-1){
+            printf("unkown command");
+        }
+        
     }
     else{
         wait(NULL);
@@ -167,13 +170,22 @@ void execute_command(){
 void _execute_builtin(){
 
     if (strcmp(args[0], "cd") == 0) {
-        printf("executing cd\n");
+        printf("performing cd");
+        _cd();
     }
     else if (strcmp(args[0], "echo") == 0) {
-        printf("executing echo\n");
+        _echo();
     }
     else if (strcmp(args[0], "export") == 0) {
-        printf("executing export\n");
+        _export();
     }
 
 }
+
+void _cd(){
+    chdir(args[1]);
+}
+
+void _echo(){}
+
+void _export(){}
