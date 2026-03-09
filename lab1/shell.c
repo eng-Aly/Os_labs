@@ -8,6 +8,8 @@
 #include <string.h>
 
 
+
+//UI macros
 #define ANSI_COLOR_RED     "\x1b[31m"
 #define ANSI_COLOR_RESET   "\x1b[0m"
 #define ANSI_COLOR_GREEN    "\x1b[32m"
@@ -64,7 +66,7 @@ int main(void){
     free(input);
     }
     while (1);
-    print_green("exiting the shell");
+    print_green("exiting the shell\n");
     exit(EXIT_SUCCESS);
     return 1;
         
@@ -173,7 +175,7 @@ void execute_command(){
     }
     else if(pid==0){
         if(execvp(args[0],args)==-1){
-            printf("unkown command");
+            printf("%s:unkown command\n",input);
         }
         
     }
@@ -202,9 +204,29 @@ void _cd(){
     chdir(args[1]);
 }
 
-void _echo(){}
+void _echo(){
+    if(args[1]==NULL) return;
+    if(args[1][0]=='$'){
+      char* value=getenv(args[1]+1);
+      printf("%s\n",value);  
+    }
+    else{
+        printf("%s\n",args[1]);
+    }
+}
 
-void _export(){}
+void _export(){
+    if (args[1] == NULL) return;
+    char* variable = strtok(args[1],"=");
+    char* value    = strtok(NULL,"=");
+    if(variable==NULL || value==NULL) return;
+    if(setenv(variable,value,1)!=0){
+        perror("failed");        
+    }
+}
+
+
+
 
 
 void update_path(){
@@ -241,3 +263,5 @@ void print_red(const char* print_str){
 void print_green(const char* print_str){
     print_colors(print_str,GREEN);
 }
+
+
