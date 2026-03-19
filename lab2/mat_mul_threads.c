@@ -23,11 +23,16 @@ void parse_matA(const char* file_name_a);
 void parse_matB(const char* file_name_b);
 
 void print_matrix(int **M, int rows, int cols, const char *name);
+void write_mat_file(int **M, int rows, int cols, const char *filename);
+
+int element_product(int * row , int* col , int length);
+int* row_product(int *rowA, int **B, int colsA, int colsB);
+int** matrix_mul(int **A, int **B, int rowsA, int colsA, int colsB);
 
 
 
 
-
+// --- Main function ---
 int main(int argc, char *argv[]) {
     const char *fileA = "a.txt";
     const char *fileB = "b.txt";
@@ -50,14 +55,30 @@ int main(int argc, char *argv[]) {
 
     printf("Matrices loaded successfully.\n\n");
 
-    if (!sizeA || !sizeB) {
-        printf("Error reading matrix sizes\n");
-        return 1;
-    }
-
     print_matrix(mata, sizeA[0], sizeA[1], "Matrix A");
     print_matrix(matb, sizeB[0], sizeB[1], "Matrix B");
 
+    // Check dimensions
+    if (sizeA[1] != sizeB[0]) {
+        fprintf(stderr, "Matrix dimensions incompatible for multiplication\n");
+        return 1;
+    }
+
+    // Multiply matrices
+    int **result = matrix_mul(mata, matb, sizeA[0], sizeA[1], sizeB[1]);
+
+    // Print and save result
+    print_matrix(result, sizeA[0], sizeB[1], "Matrix C");
+    write_mat_file(result, sizeA[0], sizeB[1], "output_matrix.txt");
+
+    // Free all allocated memory
+    for (int i = 0; i < sizeA[0]; i++) free(mata[i]);
+    for (int i = 0; i < sizeB[0]; i++) free(matb[i]);
+    for (int i = 0; i < sizeA[0]; i++) free(result[i]);
+
+    free(mata);
+    free(matb);
+    free(result);
     free(sizeA);
     free(sizeB);
 
@@ -68,11 +89,10 @@ int main(int argc, char *argv[]) {
 
 
 
-
 FILE* open_file(const char* file_name){
        FILE* file_pointer=fopen(file_name,"r");
        if(file_pointer==NULL){
-        perror("could not find file in open_file func");
+        fprintf(stderr,"could not find file in open_file func");
         return NULL;
        }
        return file_pointer;
@@ -217,3 +237,69 @@ void print_matrix(int **M, int rows, int cols, const char *name) {
     printf("\n");
 }
 
+
+int element_product(int * row , int* col , int length){
+    int element=0;
+    for (size_t i = 0; i < length; i++)
+    {
+        element+=row[i]*col[i];
+    }
+    return element;
+}
+
+
+int* row_product(int *rowA, int **B, int colsA, int colsB) {
+    if (!rowA || !B || colsA <= 0 || colsB <= 0) return NULL;
+
+    int *col = malloc(colsA * sizeof(int));
+    if (!col) return NULL;
+
+    int *row_out = malloc(colsB * sizeof(int));
+    if (!row_out) {
+        free(col);
+        return NULL;
+    }
+
+    for (int j = 0; j < colsB; j++) {
+        // extract column j of B
+        for (int k = 0; k < colsA; k++)
+            col[k] = B[k][j];
+
+        // compute dot product of rowA and column j
+        row_out[j] = element_product(rowA, col, colsA);
+    }
+
+    free(col);
+    return row_out;
+}
+
+int** matrix_mul(int **A, int **B, int rowsA, int colsA, int colsB) {
+    int **C = allocate_matrix(rowsA, colsB);
+
+    for (int i = 0; i < rowsA; i++) {
+        int *rowC = row_product(A[i], B, colsA, colsB);
+        for (int j = 0; j < colsB; j++)
+            C[i][j] = rowC[j];
+        free(rowC);
+    }
+
+    return C;
+}
+
+
+void write_mat_file(int **M, int rows, int cols, const char *filename) {
+    FILE *f = fopen(filename, "w");
+    if (!f) {
+        perror("Failed to open output file");
+        return;
+    }
+
+    fprintf(f, "row=%d col=%d\n", rows, cols);
+    for (int i = 0; i < rows; i++) {
+        for (int j = 0; j < cols; j++)
+            fprintf(f, "%d ", M[i][j]);
+        fprintf(f, "\n");
+    }
+
+    fclose(f);
+}
