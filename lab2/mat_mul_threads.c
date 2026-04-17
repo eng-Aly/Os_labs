@@ -2,13 +2,39 @@
 #include <stdlib.h>
 #include <ctype.h>
 #include <stdbool.h>
-
+#include<pthread.h>
+#include <sys/time.h>
 
 
 int** mata;
 int** matb;
 int* sizeA;
 int* sizeB;
+
+int **result_per_mat;
+int **result_per_row;
+int **result_per_element;
+
+
+
+typedef struct {
+    int row_index;
+    int col_index;
+    int **A;
+    int **B;
+    int **C;
+    int colsA;
+} thread_element_args;
+
+
+typedef struct {
+    int row_index;
+    int **A;
+    int **B;
+    int **C;
+    int colsA;
+    int colsB;
+} thread_row_args;
 
 
 
@@ -30,18 +56,27 @@ int* row_product(int *rowA, int **B, int colsA, int colsB);
 int** matrix_mul(int **A, int **B, int rowsA, int colsA, int colsB);
 
 
+void* thread_row_multiply(void *args);
+void* thread_element_multiply(void *args);
 
 
 // --- Main function ---
 int main(int argc, char *argv[]) {
-    const char *fileA = "a.txt";
-    const char *fileB = "b.txt";
+    char fileA[256] = "a.txt";
+    char fileB[256] = "b.txt";
+    char out_mat[256] = "c_per_matrix.txt";
+    char out_row[256] = "c_per_row.txt";
+    char out_elem[256] = "c_per_element.txt";
+    struct timeval start, stop;
 
-    if (argc == 3) {
-        fileA = argv[1];
-        fileB = argv[2];
+    if (argc == 4) {
+        snprintf(fileA, sizeof(fileA), "%s.txt", argv[1]);
+        snprintf(fileB, sizeof(fileB), "%s.txt", argv[2]);
+        snprintf(out_mat, sizeof(out_mat), "%s_per_matrix.txt", argv[3]);
+        snprintf(out_row, sizeof(out_row), "%s_per_row.txt", argv[3]);
+        snprintf(out_elem, sizeof(out_elem), "%s_per_element.txt", argv[3]);
     } else if (argc != 1) {
-        printf("Usage: %s [matrixA.txt matrixB.txt]\n", argv[0]);
+        printf("Usage: %s [matrixA matrixB outputPrefix]\n", argv[0]);
         return 1;
     }
 
@@ -58,36 +93,91 @@ int main(int argc, char *argv[]) {
     print_matrix(mata, sizeA[0], sizeA[1], "Matrix A");
     print_matrix(matb, sizeB[0], sizeB[1], "Matrix B");
 
-    // Check dimensions
     if (sizeA[1] != sizeB[0]) {
         fprintf(stderr, "Matrix dimensions incompatible for multiplication\n");
         return 1;
     }
 
-    // Multiply matrices
-    int **result = matrix_mul(mata, matb, sizeA[0], sizeA[1], sizeB[1]);
+    int **result_per_mat = allocate_matrix(sizeA[0], sizeB[1]);
+    int **result_per_row = allocate_matrix(sizeA[0], sizeB[1]);
+    int **result_per_element = allocate_matrix(sizeA[0], sizeB[1]);
 
-    // Print and save result
-    print_matrix(result, sizeA[0], sizeB[1], "Matrix C");
-    write_mat_file(result, sizeA[0], sizeB[1], "output_matrix.txt");
+    gettimeofday(&start, NULL);
+    result_per_mat = matrix_mul(mata, matb, sizeA[0], sizeA[1], sizeB[1]);
+    gettimeofday(&stop, NULL);
+    double elapsed = (stop.tv_sec - start.tv_sec) + (stop.tv_usec - start.tv_usec) / 1000000.0;
+    printf("Time taken using single thread: %.6f seconds\n", elapsed);
 
-    // Free all allocated memory
+    print_matrix(result_per_mat, sizeA[0], sizeB[1], "Matrix C (single thread)");
+    write_mat_file(result_per_mat, sizeA[0], sizeB[1], out_mat);
+
+    pthread_t threads_row[sizeA[0]];
+
+    gettimeofday(&start, NULL);
+    for (int i = 0; i < sizeA[0]; i++) {
+        thread_row_args *args = malloc(sizeof(thread_row_args));
+        args->row_index = i;
+        args->A = mata;
+        args->B = matb;
+        args->C = result_per_row;
+        args->colsA = sizeA[1];
+        args->colsB = sizeB[1];
+        pthread_create(&threads_row[i], NULL, thread_row_multiply, args);
+    }
+
+    for (int i = 0; i < sizeA[0]; i++)
+        pthread_join(threads_row[i], NULL);
+
+    gettimeofday(&stop, NULL);
+    elapsed = (stop.tv_sec - start.tv_sec) + (stop.tv_usec - start.tv_usec) / 1000000.0;
+    printf("Time taken using one thread per row: %.6f seconds\n", elapsed);
+
+    print_matrix(result_per_row, sizeA[0], sizeB[1], "Matrix C (row threads)");
+    write_mat_file(result_per_row, sizeA[0], sizeB[1], out_row);
+
+    pthread_t threads_element[sizeA[0] * sizeB[1]];
+    gettimeofday(&start, NULL);
+
+    int t = 0;
+    for (int i = 0; i < sizeA[0]; i++) {
+        for (int j = 0; j < sizeB[1]; j++) {
+            thread_element_args *args = malloc(sizeof(thread_element_args));
+            args->row_index = i;
+            args->col_index = j;
+            args->A = mata;
+            args->B = matb;
+            args->C = result_per_element;
+            args->colsA = sizeA[1];
+            pthread_create(&threads_element[t++], NULL, thread_element_multiply, args);
+        }
+    }
+
+    for (int i = 0; i < sizeA[0] * sizeB[1]; i++)
+        pthread_join(threads_element[i], NULL);
+
+    gettimeofday(&stop, NULL);
+    elapsed = (stop.tv_sec - start.tv_sec) + (stop.tv_usec - start.tv_usec) / 1000000.0;
+    printf("Time taken using one thread per element: %.6f seconds\n", elapsed);
+
+    print_matrix(result_per_element, sizeA[0], sizeB[1], "Matrix C (element threads)");
+    write_mat_file(result_per_element, sizeA[0], sizeB[1], out_elem);
+
     for (int i = 0; i < sizeA[0]; i++) free(mata[i]);
     for (int i = 0; i < sizeB[0]; i++) free(matb[i]);
-    for (int i = 0; i < sizeA[0]; i++) free(result[i]);
+    for (int i = 0; i < sizeA[0]; i++) free(result_per_mat[i]);
+    for (int i = 0; i < sizeA[0]; i++) free(result_per_row[i]);
+    for (int i = 0; i < sizeA[0]; i++) free(result_per_element[i]);
 
     free(mata);
     free(matb);
-    free(result);
+    free(result_per_mat);
+    free(result_per_row);
+    free(result_per_element);
     free(sizeA);
     free(sizeB);
 
     return 0;
 }
-
-
-
-
 
 FILE* open_file(const char* file_name){
        FILE* file_pointer=fopen(file_name,"r");
@@ -303,3 +393,32 @@ void write_mat_file(int **M, int rows, int cols, const char *filename) {
 
     fclose(f);
 }
+
+
+
+void* thread_element_multiply(void *args) {
+    thread_element_args *targs = (thread_element_args*) args;
+
+    int *col = malloc(targs->colsA * sizeof(int));
+    for (int k = 0; k < targs->colsA; k++)
+        col[k] = targs->B[k][targs->col_index];
+
+    targs->C[targs->row_index][targs->col_index] =
+        element_product(targs->A[targs->row_index], col, targs->colsA);
+
+    free(col);
+    free(targs);
+    return NULL;
+}
+void* thread_row_multiply(void *args) {
+    thread_row_args *targs = (thread_row_args*) args;
+    int *row = row_product(targs->A[targs->row_index], targs->B,
+                           targs->colsA, targs->colsB);
+    for (int j = 0; j < targs->colsB; j++)
+        targs->C[targs->row_index][j] = row[j];
+
+    free(row);
+    free(targs); // free the args struct
+    return NULL;
+}
+
